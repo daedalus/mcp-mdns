@@ -1,6 +1,5 @@
 """CLI entry point for mcp-mdns."""
 
-
 from mcp_mdns import close_zeroconf, mcp
 
 

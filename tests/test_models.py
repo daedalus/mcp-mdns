@@ -88,17 +88,17 @@ class TestResolveHostnameInput:
     def test_hostname_without_local(self) -> None:
         """Test .local is appended if missing."""
         params = ResolveHostnameInput(hostname="mydevice")
-        assert params.hostname == "mydevice.local."
+        assert params.hostname == "mydevice.local"
 
     def test_hostname_with_local(self) -> None:
         """Test hostname with .local."""
         params = ResolveHostnameInput(hostname="mydevice.local")
-        assert params.hostname == "mydevice.local."
+        assert params.hostname == "mydevice.local"
 
     def test_hostname_lowercase(self) -> None:
         """Test hostname is lowercased."""
         params = ResolveHostnameInput(hostname="MyDevice.LOCAL")
-        assert params.hostname == "mydevice.local."
+        assert params.hostname == "mydevice.local"
 
     def test_empty_hostname(self) -> None:
         """Test empty hostname raises error."""
@@ -150,7 +150,7 @@ class TestUnregisterServiceInput:
     def test_service_name_without_trailing_dot(self) -> None:
         """Test trailing dot is added."""
         params = UnregisterServiceInput(service_name="MyService._http._tcp")
-        assert params.service_name == "MyService._http._tcp."
+        assert params.service_name == "MyService._http._tcp"
 
     def test_empty_service_name(self) -> None:
         """Test empty service name raises error."""

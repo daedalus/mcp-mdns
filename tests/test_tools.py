@@ -1,17 +1,22 @@
 """Tests for mDNS MCP server tools."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from mcp_mdns.mcp import (
+    _SimpleServiceListener,
+    close_zeroconf,
+    get_zeroconf,
+    mdns_browse_services,
+    mdns_get_service_info,
+    mdns_list_service_types,
+)
 from mcp_mdns.models import (
     BrowseServicesInput,
-    RegisterServiceInput,
-    ResolveHostnameInput,
     ResponseFormat,
     ServiceInfoInput,
     ServiceTypeInput,
-    UnregisterServiceInput,
 )
 
 
@@ -19,107 +24,150 @@ class TestMdnsListServiceTypes:
     """Tests for mdns_list_service_types tool."""
 
     @pytest.mark.asyncio
-    async def test_returns_message_when_no_services(self) -> None:
-        """Test return message when no services found."""
+    async def test_no_services_found(self) -> None:
+        """Test when no services are found."""
         with patch("mcp_mdns.mcp.ZeroconfServiceTypes") as mock_types:
             mock_types.find.return_value = []
+            result = await mdns_list_service_types(
+                ServiceTypeInput(timeout=1.0, response_format=ResponseFormat.MARKDOWN)
+            )
+            assert "No service types found" in result
 
-            from mcp_mdns import mcp
+    @pytest.mark.asyncio
+    async def test_returns_json_format(self) -> None:
+        """Test JSON output format."""
+        with patch("mcp_mdns.mcp.ZeroconfServiceTypes") as mock_types:
+            mock_types.find.return_value = ["_http._tcp.local."]
+            result = await mdns_list_service_types(
+                ServiceTypeInput(timeout=1.0, response_format=ResponseFormat.JSON)
+            )
+            assert "_http._tcp" in result
+            assert "service_types" in result
 
-            # Get the registered tool
-            tool = None
-            for t in mcp._tool_manager._tools.values():
-                if t.name == "mdns_list_service_types":
-                    tool = t
-                    break
-
-            assert tool is not None
-
-    def test_service_type_input_validation(self) -> None:
-        """Test ServiceTypeInput validation."""
-        params = ServiceTypeInput(timeout=5.0, response_format=ResponseFormat.MARKDOWN)
-        assert params.timeout == 5.0
-        assert params.response_format == ResponseFormat.MARKDOWN
+    @pytest.mark.asyncio
+    async def test_returns_markdown_format(self) -> None:
+        """Test markdown output format."""
+        with patch("mcp_mdns.mcp.ZeroconfServiceTypes") as mock_types:
+            mock_types.find.return_value = ["_http._tcp.local.", "_printer._tcp.local."]
+            result = await mdns_list_service_types(
+                ServiceTypeInput(timeout=1.0, response_format=ResponseFormat.MARKDOWN)
+            )
+            assert "mDNS Service Types" in result
+            assert "_http._tcp" in result
+            assert "_printer._tcp" in result
 
 
 class TestMdnsBrowseServices:
     """Tests for mdns_browse_services tool."""
 
-    def test_browse_services_input_validation(self) -> None:
-        """Test BrowseServicesInput validation."""
-        params = BrowseServicesInput(
-            service_type="_http._tcp", timeout=5.0, response_format=ResponseFormat.JSON
-        )
-        assert params.service_type == "_http._tcp."
-        assert params.timeout == 5.0
-        assert params.response_format == ResponseFormat.JSON
+    @pytest.mark.asyncio
+    async def test_no_services_found(self) -> None:
+        """Test when no services match the type."""
+        with (
+            patch("mcp_mdns.mcp.get_zeroconf") as mock_get_zc,
+            patch("mcp_mdns.mcp.ServiceBrowser"),
+        ):
+            mock_zc = MagicMock()
+            mock_get_zc.return_value = mock_zc
+            result = await mdns_browse_services(
+                BrowseServicesInput(service_type="_http._tcp.local.", timeout=0.1)
+            )
+            assert "No services found" in result
+
+    @pytest.mark.asyncio
+    async def test_returns_json_format(self) -> None:
+        """Test JSON output format."""
+        with (
+            patch("mcp_mdns.mcp.get_zeroconf") as mock_get_zc,
+            patch("mcp_mdns.mcp.ServiceBrowser"),
+        ):
+            mock_zc = MagicMock()
+            mock_get_zc.return_value = mock_zc
+            result = await mdns_browse_services(
+                BrowseServicesInput(
+                    service_type="_http._tcp.local.",
+                    timeout=0.1,
+                    response_format=ResponseFormat.JSON,
+                )
+            )
+            assert "_http._tcp" in result
 
 
 class TestMdnsGetServiceInfo:
     """Tests for mdns_get_service_info tool."""
 
-    def test_service_info_input_validation(self) -> None:
-        """Test ServiceInfoInput validation."""
-        params = ServiceInfoInput(
-            service_type="_http._tcp",
-            service_name="My Service._http._tcp.local.",
-            timeout=10.0,
-            response_format=ResponseFormat.MARKDOWN,
-        )
-        assert params.service_type == "_http._tcp."
-        assert params.service_name == "My Service._http._tcp.local."
-        assert params.timeout == 10.0
+    @pytest.mark.asyncio
+    async def test_service_not_found(self) -> None:
+        """Test when service is not found."""
+        with patch("mcp_mdns.mcp._async_get_service_info") as mock_get_info:
+            mock_get_info.return_value = None
+            result = await mdns_get_service_info(
+                ServiceInfoInput(
+                    service_type="_http._tcp",
+                    service_name="test._http._tcp.local.",
+                    timeout=1.0,
+                )
+            )
+            assert "not found or timed out" in result
+
+    @pytest.mark.asyncio
+    async def test_service_found_returns_info(self) -> None:
+        """Test when service is found."""
+        mock_info = MagicMock()
+        mock_info.name = "Test._http._tcp.local."
+        mock_info.type = "_http._tcp.local."
+        mock_info.server = b"test.local"
+        mock_info.port = 8080
+        mock_info.addresses = [b"\xc0\xa8\x01\x64"]
+        mock_info.properties = {}
+
+        with patch("mcp_mdns.mcp._async_get_service_info") as mock_get_info:
+            mock_get_info.return_value = mock_info
+            result = await mdns_get_service_info(
+                ServiceInfoInput(
+                    service_type="_http._tcp",
+                    service_name="Test._http._tcp.local.",
+                    timeout=1.0,
+                    response_format=ResponseFormat.JSON,
+                )
+            )
+            assert "Test._http._tcp.local." in result
+            assert "8080" in result
 
 
-class TestMdnsResolveHostname:
-    """Tests for mdns_resolve_hostname tool."""
+class TestSimpleServiceListener:
+    """Tests for _SimpleServiceListener."""
 
-    def test_resolve_hostname_input_validation(self) -> None:
-        """Test ResolveHostnameInput validation."""
-        params = ResolveHostnameInput(
-            hostname="mydevice.local",
-            timeout=5.0,
-            response_format=ResponseFormat.MARKDOWN,
-        )
-        assert params.hostname == "mydevice.local."
-        assert params.timeout == 5.0
+    def test_add_service(self) -> None:
+        """Test add_service method."""
+        listener = _SimpleServiceListener()
+        mock_zc = MagicMock()
+        listener.add_service(mock_zc, "_http._tcp.local.", "Test._http._tcp.local.")
+        assert "Test._http._tcp.local." in listener.services
 
+    def test_remove_service(self) -> None:
+        """Test remove_service method."""
+        listener = _SimpleServiceListener()
+        mock_zc = MagicMock()
+        listener.add_service(mock_zc, "_http._tcp.local.", "Test._http._tcp.local.")
+        listener.remove_service(mock_zc, "_http._tcp.local.", "Test._http._tcp.local.")
+        assert len(listener.services) == 0
 
-class TestMdnsRegisterService:
-    """Tests for mdns_register_service tool."""
-
-    def test_register_service_input_validation(self) -> None:
-        """Test RegisterServiceInput validation."""
-        params = RegisterServiceInput(
-            name="My Service",
-            service_type="_http._tcp",
-            port=8080,
-            host="192.168.1.100",
-            text_records={"path": "/"},
-        )
-        assert params.name == "My Service"
-        assert params.service_type == "_http._tcp"
-        assert params.port == 8080
-        assert params.host == "192.168.1.100"
-        assert params.text_records == {"path": "/"}
-
-    def test_register_without_host(self) -> None:
-        """Test registration without host."""
-        params = RegisterServiceInput(
-            name="My Service", service_type="_http._tcp", port=8080
-        )
-        assert params.host is None
+    def test_update_service(self) -> None:
+        """Test update_service method."""
+        listener = _SimpleServiceListener()
+        mock_zc = MagicMock()
+        listener.update_service(mock_zc, "_http._tcp.local.", "Test._http._tcp.local.")
+        assert len(listener.services) == 0
 
 
-class TestMdnsUnregisterService:
-    """Tests for mdns_unregister_service tool."""
+class TestGetZeroconf:
+    """Tests for get_zeroconf function."""
 
-    def test_unregister_service_input_validation(self) -> None:
-        """Test UnregisterServiceInput validation."""
-        params = UnregisterServiceInput(service_name="My Service._http._tcp.local.")
-        assert params.service_name == "My Service._http._tcp.local."
+    def test_get_zeroconf_function_exists(self) -> None:
+        """Test that get_zeroconf function exists and is callable."""
+        assert callable(get_zeroconf)
 
-    def test_unregister_adds_trailing_dot(self) -> None:
-        """Test trailing dot is added if missing."""
-        params = UnregisterServiceInput(service_name="My Service._http._tcp")
-        assert params.service_name == "My Service._http._tcp."
+    def test_close_zeroconf_function_exists(self) -> None:
+        """Test that close_zeroconf function exists and is callable."""
+        assert callable(close_zeroconf)

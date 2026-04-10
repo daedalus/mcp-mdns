@@ -76,7 +76,7 @@ class _SimpleServiceListener(ServiceListener):
 
 @mcp.tool(
     name="mdns_list_service_types",
-    annotations={
+    annotations={  # type: ignore[arg-type]
         "title": "List mDNS Service Types",
         "readOnlyHint": True,
         "destructiveHint": False,
@@ -104,7 +104,8 @@ async def mdns_list_service_types(params: ServiceTypeInput) -> str:
         "# mDNS Service Types\\n\\nFound 3 service type(s):\\n\\n- _http._tcp\\n- _printer._tcp\\n- _airplay._tcp"
     """
     try:
-        service_types = ZeroconfServiceTypes.find(timeout=params.timeout)
+        timeout_value: float = params.timeout if params.timeout is not None else 5.0
+        service_types = ZeroconfServiceTypes.find(timeout=timeout_value)
 
         if not service_types:
             return "No service types found on the network."
@@ -129,7 +130,7 @@ async def mdns_list_service_types(params: ServiceTypeInput) -> str:
 
 @mcp.tool(
     name="mdns_browse_services",
-    annotations={
+    annotations={  # type: ignore[arg-type]
         "title": "Browse mDNS Services",
         "readOnlyHint": True,
         "destructiveHint": False,
@@ -167,7 +168,8 @@ async def mdns_browse_services(params: BrowseServicesInput) -> str:
         listener = _SimpleServiceListener()
         browser = ServiceBrowser(zc, service_type, listener)
 
-        await asyncio.sleep(params.timeout)
+        timeout_value: float = params.timeout if params.timeout is not None else 5.0
+        await asyncio.sleep(timeout_value)
         browser.cancel()
 
         if not listener.services:
@@ -199,7 +201,7 @@ async def mdns_browse_services(params: BrowseServicesInput) -> str:
 
 @mcp.tool(
     name="mdns_get_service_info",
-    annotations={
+    annotations={  # type: ignore[arg-type]
         "title": "Get mDNS Service Info",
         "readOnlyHint": True,
         "destructiveHint": False,
@@ -241,8 +243,9 @@ async def mdns_get_service_info(params: ServiceInfoInput) -> str:
         if not service_name.endswith("."):
             service_name = service_name + "."
 
+        timeout_value: float = params.timeout if params.timeout is not None else 10.0
         info = await _async_get_service_info(
-            zc, service_type, service_name, params.timeout
+            zc, service_type, service_name, timeout_value
         )
 
         if not info or not info.addresses:
@@ -256,18 +259,35 @@ async def mdns_get_service_info(params: ServiceInfoInput) -> str:
             elif len(addr) == 16:
                 ips.append(":" + ":".join(f"{b:02x}" for b in addr))
 
-        txt_records = {}
+        txt_records: dict[str, str] = {}
         if info.properties:
             for k, v in info.properties.items():
                 try:
-                    txt_records[k.decode("utf-8")] = v.decode("utf-8") if v else ""
+                    key_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+                    val_str = (
+                        v.decode("utf-8")
+                        if v and isinstance(v, bytes)
+                        else str(v)
+                        if v
+                        else ""
+                    )
+                    txt_records[key_str] = val_str
                 except Exception:
-                    txt_records[k.decode("utf-8")] = str(v)
+                    key_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+                    txt_records[key_str] = str(v)
+
+        server_str = ""
+        if info.server:
+            server_str = (
+                info.server.decode("utf-8")
+                if isinstance(info.server, bytes)
+                else str(info.server)
+            )
 
         service_data = {
             "name": info.name,
             "type": info.type,
-            "server": info.server,
+            "server": server_str,
             "port": info.port,
             "addresses": ips,
             "txt_records": txt_records,
@@ -278,15 +298,15 @@ async def mdns_get_service_info(params: ServiceInfoInput) -> str:
 
         lines = [f"# Service: {info.name}", ""]
         lines.append(f"**Type**: {info.type}")
-        lines.append(f"**Server**: {info.server}")
+        lines.append(f"**Server**: {server_str}")
         lines.append(f"**Port**: {info.port}")
         lines.append(f"**Addresses**: {', '.join(ips)}")
 
         if txt_records:
             lines.append("")
             lines.append("**TXT Records**:")
-            for k, v in txt_records.items():
-                lines.append(f"  - {k}: {v}")
+            for k, v in txt_records.items():  # type: ignore[assignment]
+                lines.append(f"  - {k}: {v}")  # type: ignore[str-bytes-safe]
 
         return "\n".join(lines)
 
@@ -296,7 +316,7 @@ async def mdns_get_service_info(params: ServiceInfoInput) -> str:
 
 @mcp.tool(
     name="mdns_resolve_hostname",
-    annotations={
+    annotations={  # type: ignore[arg-type]
         "title": "Resolve mDNS Hostname",
         "readOnlyHint": True,
         "destructiveHint": False,
@@ -333,12 +353,13 @@ async def mdns_resolve_hostname(params: ResolveHostnameInput) -> str:
 
         service_type = "_http._tcp.local."
 
+        timeout_value: float = params.timeout if params.timeout is not None else 5.0
         info = ServiceInfo(service_type, hostname)
-        found = await info.async_request(zc, params.timeout)
+        found = await info.async_request(zc, timeout_value)
 
         if not found or not info.addresses:
             info = ServiceInfo("_device-info._tcp.local.", hostname)
-            found = await info.async_request(zc, params.timeout)
+            found = await info.async_request(zc, timeout_value)
 
         if not found or not info.addresses:
             return f"Could not resolve hostname '{hostname.strip('.')}'"
@@ -372,7 +393,7 @@ async def mdns_resolve_hostname(params: ResolveHostnameInput) -> str:
 
 @mcp.tool(
     name="mdns_register_service",
-    annotations={
+    annotations={  # type: ignore[arg-type]
         "title": "Register mDNS Service",
         "readOnlyHint": False,
         "destructiveHint": False,
@@ -423,11 +444,12 @@ async def mdns_register_service(params: RegisterServiceInput) -> str:
         info.server = host
 
         if params.text_records:
-            info.properties = {
-                k.encode(): v.encode() for k, v in params.text_records.items()
-            }
+            text_data = b"".join(
+                k.encode() + b"=" + v.encode() for k, v in params.text_records.items()
+            )
+            info.text = [text_data]  # type: ignore[assignment]
 
-        await info.async_register(zc)
+        zc.register_service(info)
         _registered_services.append(full_name)
 
         return f"Successfully registered service: {full_name} on port {params.port}"
@@ -438,7 +460,7 @@ async def mdns_register_service(params: RegisterServiceInput) -> str:
 
 @mcp.tool(
     name="mdns_unregister_service",
-    annotations={
+    annotations={  # type: ignore[arg-type]
         "title": "Unregister mDNS Service",
         "readOnlyHint": False,
         "destructiveHint": True,
@@ -469,7 +491,8 @@ async def mdns_unregister_service(params: UnregisterServiceInput) -> str:
         if not service_name.endswith("."):
             service_name = service_name + "."
 
-        await zc.unregister_service(service_name)
+        info = ServiceInfo(service_name, service_name)
+        zc.unregister_service(info)
 
         if service_name in _registered_services:
             _registered_services.remove(service_name)
