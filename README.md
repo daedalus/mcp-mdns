@@ -6,7 +6,7 @@
 
 MCP server that exposes mDNS (Multicast DNS) service discovery functionality via the Model Context Protocol. Enables LLMs to discover and query zero-configuration network services on the local network.
 
-mcp-name: "io.github.daedalus/mcp-mdns"
+mcp-name: io.github.daedalus/mcp-mdns
 
 ## Install
 
