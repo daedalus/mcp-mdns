@@ -1,6 +1,6 @@
 """mcp-mdns: MCP server for mDNS service discovery."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "mcp",
